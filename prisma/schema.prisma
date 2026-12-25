@@ -1,0 +1,428 @@
+// Production Relational Database Blueprint — Kodework AI Academy
+// Target Engine: MySQL 8.x (ORM: Prisma)
+// Note: In the live AI Studio preview environment, interactive demo records
+// run through the stateful demo API + localStorage persistence layer.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleType {
+  STUDENT
+  MENTOR
+  ADMIN
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  SELECTED
+  REJECTED
+  ENROLLED
+}
+
+enum SubmissionStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  COMPLETED
+  REVISION_REQUIRED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        RoleType @unique
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  passwordHash String
+  fullName     String
+  avatarUrl    String?
+  isActive     Boolean         @default(true)
+  roleId       Int
+  role         Role            @relation(fields: [roleId], references: [id])
+  student      StudentProfile?
+  mentor       MentorProfile?
+  chatSessions ChatSession[]
+  notifications Notification[]
+  auditLogs    AuditLog[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([email])
+  @@index([roleId])
+}
+
+model StudentProfile {
+  id              String                 @id @default(cuid())
+  userId          String                 @unique
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college         String
+  degree          String
+  branch          String
+  graduationYear  Int
+  githubUrl       String?
+  linkedinUrl     String?
+  phone           String?
+  enrollments     Enrollment[]
+  progress        LearningProgress[]
+  submissions     AssignmentSubmission[]
+  projectSubs     ProjectSubmission[]
+  quizAttempts    QuizAttempt[]
+  attendance      Attendance[]
+  evaluations     Evaluation[]
+  feedback        Feedback[]
+  certificates    Certificate[]
+}
+
+model MentorProfile {
+  id           String            @id @default(cuid())
+  userId       String            @unique
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  expertise    String
+  bio          String?           @db.Text
+  batches      InternshipBatch[]
+  evaluations  Evaluation[]
+  feedback     Feedback[]
+  createdAt    DateTime          @default(now())
+}
+
+model InternshipBatch {
+  id            String        @id @default(cuid())
+  code          String        @unique
+  name          String
+  startDate     DateTime
+  endDate       DateTime
+  capacity      Int           @default(30)
+  status        String        @default("ACTIVE")
+  mentorId      String?
+  mentor        MentorProfile? @relation(fields: [mentorId], references: [id])
+  enrollments   Enrollment[]
+  applications  Application[]
+  attendance    Attendance[]
+  createdAt     DateTime      @default(now())
+}
+
+model Application {
+  id                  String            @id @default(cuid())
+  referenceNumber     String            @unique
+  fullName            String
+  email               String
+  phone               String
+  college             String
+  degree              String
+  branch              String
+  graduationYear      Int
+  technicalSkills     String            @db.Text
+  githubUrl           String?
+  linkedinUrl         String?
+  resumeFileName      String?
+  preferredBatchId    String
+  preferredBatch      InternshipBatch   @relation(fields: [preferredBatchId], references: [id])
+  statementOfInterest String            @db.Text
+  consentAccepted     Boolean           @default(true)
+  status              ApplicationStatus @default(SUBMITTED)
+  reviewerNotes       String?           @db.Text
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@index([status])
+  @@index([email])
+}
+
+model Enrollment {
+  id         String          @id @default(cuid())
+  studentId  String
+  batchId    String
+  student    StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch      InternshipBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  enrolledAt DateTime        @default(now())
+  completed  Boolean         @default(false)
+
+  @@unique([studentId, batchId])
+}
+
+model Module {
+  id              String             @id @default(cuid())
+  slug            String             @unique
+  number          Int                @unique
+  title           String
+  description     String             @db.Text
+  durationHours   Int
+  difficulty      String
+  prerequisites   String?
+  learningOutcome String             @db.Text
+  lessons         Lesson[]
+  assignments     Assignment[]
+  quizzes         Quiz[]
+  progress        LearningProgress[]
+  createdAt       DateTime           @default(now())
+}
+
+model Lesson {
+  id          String             @id @default(cuid())
+  moduleId    String
+  module      Module             @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  orderIndex  Int
+  title       String
+  summary     String             @db.Text
+  codeSnippet String?            @db.Text
+  weekNumber  Int
+  estHours    Float
+  progress    LearningProgress[]
+
+  @@unique([moduleId, orderIndex])
+}
+
+model LearningProgress {
+  id          String         @id @default(cuid())
+  studentId   String
+  moduleId    String
+  lessonId    String?
+  student     StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  module      Module         @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lesson      Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  completed   Boolean        @default(false)
+  completedAt DateTime?
+
+  @@index([studentId, moduleId])
+}
+
+model Project {
+  id               String              @id @default(cuid())
+  slug             String              @unique
+  title            String
+  category         String
+  difficulty       String
+  businessProblem  String              @db.Text
+  proposedSolution String              @db.Text
+  architectureNote String              @db.Text
+  milestones       ProjectMilestone[]
+  submissions      ProjectSubmission[]
+}
+
+model ProjectMilestone {
+  id          String  @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  orderIndex  Int
+  title       String
+  description String  @db.Text
+}
+
+model ProjectSubmission {
+  id            String           @id @default(cuid())
+  projectId     String
+  studentId     String
+  project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  student       StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  repoUrl       String?
+  demoUrl       String?
+  notes         String?          @db.Text
+  status        SubmissionStatus @default(IN_PROGRESS)
+  mentorComment String?          @db.Text
+  score         Int?
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([projectId, studentId])
+}
+
+model Assignment {
+  id               String                 @id @default(cuid())
+  moduleId         String
+  module           Module                 @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title            String
+  description      String                 @db.Text
+  difficulty       String
+  maxMarks         Int                    @default(15)
+  dueDate          DateTime
+  submissionFormat String                 @default("GitHub Repository URL")
+  submissions      AssignmentSubmission[]
+}
+
+model AssignmentSubmission {
+  id            String           @id @default(cuid())
+  assignmentId  String
+  studentId     String
+  assignment    Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student       StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  githubUrl     String?
+  attachmentRef String?
+  notes         String?          @db.Text
+  status        SubmissionStatus @default(SUBMITTED)
+  marksAwarded  Int?
+  mentorNotes   String?          @db.Text
+  submittedAt   DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([assignmentId, studentId])
+}
+
+model Quiz {
+  id              String        @id @default(cuid())
+  moduleId        String
+  module          Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title           String
+  durationMinutes Int           @default(15)
+  passingPercent  Int           @default(60)
+  questions       Question[]
+  attempts        QuizAttempt[]
+}
+
+model Question {
+  id           String @id @default(cuid())
+  quizId       String
+  quiz         Quiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  prompt       String @db.Text
+  optionsJson  String @db.Text
+  correctIndex Int
+  explanation  String @db.Text
+}
+
+model QuizAttempt {
+  id           String         @id @default(cuid())
+  quizId       String
+  studentId    String
+  quiz         Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student      StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  score        Int
+  total        Int
+  percentage   Float
+  answersJson  String         @db.Text
+  completedAt  DateTime       @default(now())
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  studentId String
+  batchId   String
+  date      DateTime         @db.Date
+  status    AttendanceStatus @default(PRESENT)
+  student   StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch     InternshipBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, date])
+}
+
+model Evaluation {
+  id                   String         @id @default(cuid())
+  studentId            String
+  mentorId             String
+  student              StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  mentor               MentorProfile  @relation(fields: [mentorId], references: [id])
+  attendanceMarks      Int            // max 10
+  technicalMarks       Int            // max 15
+  practicalLabMarks    Int            // max 15
+  weeklyAssignMarks    Int            // max 15
+  codingStandardsMarks Int            // max 5
+  githubActivityMarks  Int            // max 5
+  projectImplMarks     Int            // max 15
+  modelPerfMarks       Int            // max 5
+  communicationMarks   Int            // max 5
+  presentationMarks    Int            // max 5
+  vivaMarks            Int            // max 5
+  totalMarks           Int            // max 100
+  grade                String
+  remarks              String?        @db.Text
+  updatedAt            DateTime       @updatedAt
+
+  @@unique([studentId])
+}
+
+model Feedback {
+  id        String         @id @default(cuid())
+  studentId String
+  mentorId  String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  mentor    MentorProfile  @relation(fields: [mentorId], references: [id])
+  category  String
+  message   String         @db.Text
+  createdAt DateTime       @default(now())
+}
+
+model Certificate {
+  id                 String         @id @default(cuid())
+  certificateCode    String         @unique
+  studentId          String
+  student            StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  programTitle       String
+  durationLabel      String
+  finalGrade         String
+  finalScore         Int
+  authorizedSignatory String
+  status             String         @default("PENDING_APPROVAL")
+  issuedAt           DateTime?
+  createdAt          DateTime       @default(now())
+}
+
+model LearningResource {
+  id          String   @id @default(cuid())
+  title       String
+  category    String
+  type        String
+  url         String
+  description String   @db.Text
+  isOfficial  Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ChatSession {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now())
+}
+
+model ChatMessage {
+  id         String      @id @default(cuid())
+  sessionId  String
+  session    ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role       String
+  content    String      @db.Text
+  citations  String?     @db.Text
+  createdAt  DateTime    @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  metadata  String?  @db.Text
+  createdAt DateTime @default(now())
+}
